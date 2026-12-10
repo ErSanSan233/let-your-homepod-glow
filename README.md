@@ -19,6 +19,21 @@ HomePod 的灯效颜色取自当前播放曲目的专辑封面。网易云音乐
 
 无需管理员密码、无需修改「家庭」App 设置、无需安装后台服务。首次运行时系统会请求一次「录制系统音频」授权，用于抓取网易云的音频；这是唯一需要的额外权限。
 
+## 首次配置
+
+HomePod 的地址与 AirPlay 连接参数属于设备专属信息，只保存在本机、不进入版本控制。首次使用需创建本机配置：
+
+```bash
+cp runtime/state/local-config.example.json runtime/state/local-config.json
+```
+
+然后编辑 `local-config.json`，填入两项：
+
+- `homepod_ip`：HomePod 的局域网 IP。可用 `dns-sd -G v4 <设备名>.local` 查询。
+- `airplay_txt`：HomePod 的 AirPlay TXT 记录。可用 `dns-sd -Z _airplay._tcp local` 找到 `model=AudioAccessory…` 那条设备，取其中的 TXT 字符串整段填入。
+
+`local-config.json` 已被 `.gitignore` 排除，不会被提交。也可用 `--ip X.X.X.X` 参数临时覆盖地址。
+
 ## 使用方法
 
 1. 打开网易云音乐并开始播放。
@@ -59,7 +74,7 @@ HomePod 的 Sound Glow 灯色取自 AirPlay 会话中「正在播放」的专辑
 - 音频经进程抽头与网络转发，存在约 200 毫秒延迟，听音乐不受影响，不适合看视频。
 - 只抓取网易云主进程，需保持网易云处于运行状态。
 - 网络环境变化（切换 Wi-Fi、HomePod 断电或重启）后需重新运行恢复脚本。
-- 项目当前针对本机环境配置。HomePod 的 IP 与 TXT 记录写在 `runtime/state/txt-homepod`；若设备不同，需按实际网络更新，并可用 `--ip` 参数指定 HomePod 地址。
+- HomePod 的 IP 与 TXT 记录保存在本机 `runtime/state/local-config.json`（未纳入版本控制）；换设备或网络后需按「首次配置」更新，也可用 `--ip` 参数临时指定地址。
 
 ## 目录结构
 
@@ -69,7 +84,9 @@ HomePod 的 Sound Glow 灯色取自 AirPlay 会话中「正在播放」的专辑
 ├── reconnect.sh                     会话断开后的恢复脚本
 ├── nowplaying-cli/                  读取媒体信息的工具（本地编译）
 ├── dualpod-extracted/               AirPlay 发送端与音频抓取工具
-├── runtime/state/txt-homepod        HomePod 的 AirPlay 连接参数
+├── runtime/state/
+│   ├── local-config.example.json    本机配置模板（可入库，占位符）
+│   └── local-config.json            本机实际配置（含设备信息，不入库）
 └── cover_test.jpg                   灯效链路测试用的彩色封面
 ```
 

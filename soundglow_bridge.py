@@ -38,11 +38,10 @@ RUNTIME = os.path.join(BASE, "dualpod-extracted", "DualPod", "DualPod.app",
                        "Contents", "Resources", "runtime")
 CLIAIRPLAY = os.path.join(RUNTIME, "airplay-cli", "bin", "cliairplay-macos-arm64")
 AUDIOTEE = os.path.join(RUNTIME, "audiotee", ".build", "release", "audiotee")
-TXT_FILE = os.path.join(BASE, "runtime", "state", "txt-homepod")
 STATE_DIR = os.path.join(BASE, "runtime", "state")
 LOG_DIR = os.path.join(BASE, "runtime", "logs")
+CONFIG_FILE = os.path.join(STATE_DIR, "local-config.json")
 
-HOMEPOD_IP = "192.168.1.2"
 PORT = 7000
 DACP = "1A2B3D4EA1B2C3D4"
 SENDMETA_TO_ARTWORK_DELAY = 2.0
@@ -63,7 +62,26 @@ def get_my_ip():
         iface = [l.split(":")[1].strip() for l in out.splitlines() if "interface:" in l][0]
         return subprocess.check_output(["ipconfig", "getifaddr", iface], text=True).strip()
     except Exception:
-        return "192.168.1.100"
+        return None
+
+
+def load_config():
+    """从本机配置读取 HomePod 的地址与 AirPlay TXT 记录。
+
+    配置文件 runtime/state/local-config.json 含设备标识，已被 .gitignore 排除，
+    不会进入版本控制。首次使用请参考 local-config.example.json 创建。
+    """
+    if not os.path.exists(CONFIG_FILE):
+        log("缺少本机配置文件: runtime/state/local-config.json")
+        log("请复制 local-config.example.json 为 local-config.json，并填入你的 HomePod 信息。")
+        sys.exit(1)
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        return cfg["homepod_ip"], cfg["airplay_txt"]
+    except Exception as e:
+        log(f"读取本机配置失败: {e}")
+        sys.exit(1)
 
 
 def find_netease_pids():
@@ -134,12 +152,15 @@ def write_silence(pcm_fd, stop):
 def main():
     ap = argparse.ArgumentParser(description="把网易云播放与真封面推送到 HomePod 点亮 Sound Glow")
     ap.add_argument("--test", action="store_true", help="测试模式：静音流+测试封面，不抓音频")
-    ap.add_argument("--ip", default=HOMEPOD_IP, help="HomePod IP")
+    ap.add_argument("--ip", help="HomePod IP（覆盖本机配置文件中的地址）")
     args = ap.parse_args()
 
-    host_ip = args.ip
+    config_ip, txt = load_config()
+    host_ip = args.ip or config_ip
     my_ip = get_my_ip()
-    txt = open(TXT_FILE).read().strip()
+    if not my_ip:
+        log("错误：无法确定本机 IP，请检查网络连接")
+        sys.exit(1)
     test_cover = os.path.join(BASE, "cover_test.jpg")
 
     run_dir = os.path.join(BASE, "runtime", "session")
