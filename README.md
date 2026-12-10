@@ -124,6 +124,10 @@ python3 soundglow_bridge.py --test
 
 程序会自行生成一张 100×100 的自制测试封面（左紫右橙，无版权），写到 `runtime/state/cover-test.jpg` 并推送。若 HomePod 顶部亮起紫色或橙色，说明灯效链路正常。该封面在运行时生成，不随仓库分发。
 
+## 相关：全局蹦迪灯
+
+另有一个完全独立的拓展玩具 `disco_light.py`：不绑定播放器，捕获系统所有声音推到 HomePod，封面循环深红/深绿/深蓝让灯蹦迪。**仅供娱乐把玩，不建议日常使用**；日常听歌请用主程序。与本项目代码互不依赖，详见 [DISCO.md](DISCO.md)。
+
 ## 许可证
 
 本项目采用 GPL-3.0。第三方组件分别遵循各自的许可证：`nowplaying-cli` 见 `nowplaying-cli/LICENSE`；`cliairplay`、`audiotee` 与 DualPod 遵循其各自仓库中的许可证。

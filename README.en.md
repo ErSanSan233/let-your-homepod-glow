@@ -124,6 +124,10 @@ python3 soundglow_bridge.py --test
 
 The program generates its own 100×100 self-made test cover (purple on the left, orange on the right, copyright-free), writes it to `runtime/state/cover-test.jpg`, and pushes it. If the top of the HomePod lights up purple or orange, the light-effect chain works. The cover is generated at runtime and is not distributed with the repository.
 
+## Related: global disco light
+
+A fully independent extension toy `disco_light.py` is also available: player-agnostic, it captures all system audio to the HomePod and loops dark red/green/blue covers to make the light dance. **For entertainment only, not recommended for everyday use**; use the main program for normal listening. It shares no code with this project; see [DISCO.en.md](DISCO.en.md).
+
 ## License
 
 This project uses GPL-3.0. Third-party components follow their own licenses: `nowplaying-cli` see `nowplaying-cli/LICENSE`; `cliairplay`, `audiotee`, and DualPod follow the licenses in their respective repositories.
