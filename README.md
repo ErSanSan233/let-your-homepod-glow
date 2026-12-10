@@ -16,6 +16,7 @@ HomePod 的灯效颜色取自当前播放曲目的专辑封面。网易云音乐
 - HomePod 或 HomePod mini，固件 27.2 或更高（实测 27.2.1）
 - 网易云音乐 Mac 客户端（实测 3.1.15）
 - Mac 与 HomePod 位于同一局域网
+- 第三方参考项目 DualPod 提供的运行时工具（`cliairplay`、`audiotee`），需自行下载，见下节
 
 无需管理员密码、无需修改「家庭」App 设置、无需安装后台服务。首次运行时系统会请求一次「录制系统音频」授权，用于抓取网易云的音频；这是唯一需要的额外权限。
 
@@ -27,12 +28,17 @@ HomePod 的地址与 AirPlay 连接参数属于设备专属信息，只保存在
 cp runtime/state/local-config.example.json runtime/state/local-config.json
 ```
 
-然后编辑 `local-config.json`，填入两项：
+然后编辑 `local-config.json`，填入三项：
 
 - `homepod_ip`：HomePod 的局域网 IP。可用 `dns-sd -G v4 <设备名>.local` 查询。
 - `airplay_txt`：HomePod 的 AirPlay TXT 记录。可用 `dns-sd -Z _airplay._tcp local` 找到 `model=AudioAccessory…` 那条设备，取其中的 TXT 字符串整段填入。
+- `dualpod_runtime`：DualPod 运行时目录的路径，指向其中的 `DualPod.app/Contents/Resources/runtime`。留空则使用默认路径 `~/Documents/GitHub/_references/DualPod/DualPod.app/Contents/Resources/runtime`。
 
 `local-config.json` 已被 `.gitignore` 排除，不会被提交。也可用 `--ip X.X.X.X` 参数临时覆盖地址。
+
+### 准备 DualPod 运行时
+
+`cliairplay` 与 `audiotee` 来自第三方项目 [DualPod](https://github.com/NightLightTw/dualpod)，不属于本仓库，不随本项目分发。请自行从其 Releases 下载并解压，将其中的 `DualPod.app` 放到一个固定位置（默认 `~/Documents/GitHub/_references/DualPod/`），再在 `local-config.json` 的 `dualpod_runtime` 中指向该 `app` 内的 `Contents/Resources/runtime` 目录。程序运行时会检查这两个二进制是否存在，缺失则提示。
 
 ## 使用方法
 
@@ -61,8 +67,8 @@ HomePod 的 Sound Glow 灯色取自 AirPlay 会话中「正在播放」的专辑
 | 组件 | 作用 |
 | --- | --- |
 | `nowplaying-cli` | 从 macOS 媒体信息中心读取网易云当前曲目的标题、艺人与封面 |
-| `audiotee` | 用 Core Audio 进程抽头抓取网易云进程的音频，并用静音原路径避免本机回声 |
-| `cliairplay` | 以 AirPlay 2 协议把音频与封面推送到 HomePod |
+| `audiotee`（来自 DualPod） | 用 Core Audio 进程抽头抓取网易云进程的音频，并用静音原路径避免本机回声 |
+| `cliairplay`（来自 DualPod） | 以 AirPlay 2 协议把音频与封面推送到 HomePod |
 
 推送顺序是关键：先发送 `START` 使会话进入播放态，再发送曲目元数据，约两秒后单独发送封面。缺少 `START` 时，HomePod 只会显示暗白色待机灯；只送元数据不送封面时同样不显示真实颜色。
 
@@ -83,7 +89,6 @@ HomePod 的 Sound Glow 灯色取自 AirPlay 会话中「正在播放」的专辑
 ├── soundglow_bridge.py              主程序
 ├── reconnect.sh                     会话断开后的恢复脚本
 ├── nowplaying-cli/                  读取媒体信息的工具（本地编译）
-├── dualpod-extracted/               AirPlay 发送端与音频抓取工具
 ├── runtime/state/
 │   ├── local-config.example.json    本机配置模板（可入库，占位符）
 │   └── local-config.json            本机实际配置（含设备信息，不入库）
@@ -102,7 +107,7 @@ python3 soundglow_bridge.py --test
 
 ## 许可证
 
-本项目采用 GPL-3.0，与所捆绑依赖的许可证保持一致。第三方组件分别遵循各自的许可证，见 `nowplaying-cli/LICENSE` 与 `dualpod-extracted/DualPod/LICENSE`。
+本项目采用 GPL-3.0。第三方组件分别遵循各自的许可证：`nowplaying-cli` 见 `nowplaying-cli/LICENSE`；`cliairplay`、`audiotee` 与 DualPod 遵循其各自仓库中的许可证。
 
 ## 致谢
 

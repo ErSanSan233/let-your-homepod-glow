@@ -2,6 +2,9 @@
 *.zip
 *.tar.gz
 
+# 第三方参考项目（DualPod 等，不随本仓库分发）
+dualpod-extracted/
+
 # 运行时产物
 runtime/logs/
 runtime/session/
@@ -14,6 +17,9 @@ runtime/state/local-config.json
 # Python 缓存
 __pycache__/
 *.pyc
+
+# macOS 系统文件
+.DS_Store
 
 # nowplaying-cli 的运行必需产物（其子目录 .gitignore 默认忽略，此处显式保留）
 !nowplaying-cli/nowplaying-cli

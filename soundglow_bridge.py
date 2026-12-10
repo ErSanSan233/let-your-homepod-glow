@@ -34,13 +34,14 @@ import time
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 NP_CLI = os.path.join(BASE, "nowplaying-cli", "nowplaying-cli")
-RUNTIME = os.path.join(BASE, "dualpod-extracted", "DualPod", "DualPod.app",
-                       "Contents", "Resources", "runtime")
-CLIAIRPLAY = os.path.join(RUNTIME, "airplay-cli", "bin", "cliairplay-macos-arm64")
-AUDIOTEE = os.path.join(RUNTIME, "audiotee", ".build", "release", "audiotee")
 STATE_DIR = os.path.join(BASE, "runtime", "state")
 LOG_DIR = os.path.join(BASE, "runtime", "logs")
 CONFIG_FILE = os.path.join(STATE_DIR, "local-config.json")
+
+# DualPod 是第三方参考项目，不随本仓库分发。其运行时目录由本机配置指定，
+# 默认放在仓库同级的参考目录，可用 ~ 开头省略家目录。
+DEFAULT_RUNTIME = os.path.expanduser(
+    "~/Documents/GitHub/_references/DualPod/DualPod.app/Contents/Resources/runtime")
 
 PORT = 7000
 DACP = "1A2B3D4EA1B2C3D4"
@@ -78,10 +79,21 @@ def load_config():
     try:
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
             cfg = json.load(f)
-        return cfg["homepod_ip"], cfg["airplay_txt"]
+        return cfg["homepod_ip"], cfg["airplay_txt"], cfg.get("dualpod_runtime")
     except Exception as e:
         log(f"读取本机配置失败: {e}")
         sys.exit(1)
+
+
+def resolve_tools(configured_runtime=None):
+    """定位 DualPod 提供的 cliairplay 与 audiotee 二进制。
+
+    参考项目不入库，路径取自本机配置；未配置时使用默认参考目录。
+    """
+    runtime = os.path.expanduser(configured_runtime) if configured_runtime else DEFAULT_RUNTIME
+    cli = os.path.join(runtime, "airplay-cli", "bin", "cliairplay-macos-arm64")
+    tee = os.path.join(runtime, "audiotee", ".build", "release", "audiotee")
+    return cli, tee
 
 
 def find_netease_pids():
@@ -155,7 +167,13 @@ def main():
     ap.add_argument("--ip", help="HomePod IP（覆盖本机配置文件中的地址）")
     args = ap.parse_args()
 
-    config_ip, txt = load_config()
+    config_ip, txt, configured_runtime = load_config()
+    cliairplay, audiotee = resolve_tools(configured_runtime)
+    for tool in (cliairplay, audiotee):
+        if not os.path.exists(tool):
+            log(f"缺少工具: {tool}")
+            log("请按 README 的说明放置 DualPod 参考项目，或在 local-config.json 中指定 dualpod_runtime")
+            sys.exit(1)
     host_ip = args.ip or config_ip
     my_ip = get_my_ip()
     if not my_ip:
@@ -191,7 +209,7 @@ def main():
         log(f"网易云进程 PID: {pids}")
         tee_log = open(os.path.join(LOG_DIR, f"audiotee-{stamp}.log"), "wb")
         # audiotee stdout 是裸 PCM，直接写进 pcm FIFO；stderr 是 JSON 日志
-        tee_cmd = [AUDIOTEE, "--stereo", "--sample-rate", "44100",
+        tee_cmd = [audiotee, "--stereo", "--sample-rate", "44100",
                    "--chunk-duration", "0.02", "--mute",
                    "--include-processes"] + [str(p) for p in pids]
         log("启动 audiotee 抓取网易云音频（--mute 避免本机回声）...")
@@ -202,7 +220,7 @@ def main():
 
     # ---- 启动 cliairplay ----
     cmd = [
-        CLIAIRPLAY, "--protocol", "airplay2", "--ap2-native", "--timing", "ntp",
+        cliairplay, "--protocol", "airplay2", "--ap2-native", "--timing", "ntp",
         "--if", my_ip, "--dacp", DACP, "--port", str(PORT),
         "--latency", "600", "--volume", "0", "--debug", "5",
         "--txt", txt, "--cmdpipe", cmd_pipe, host_ip,

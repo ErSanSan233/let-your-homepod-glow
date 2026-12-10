@@ -1,4 +1,5 @@
 {
   "homepod_ip": "192.168.1.2",
-  "airplay_txt": "acl=0 btaddr=AA:BB:CC:DD:EE:FF deviceid=00:00:00:00:00:00 c=34 features=0x4A7FCA00,0x3C356BD0 flags=0x80404 model=AudioAccessory11,1 protovers=1.1 osvers=27.2.1 vv=1"
+  "airplay_txt": "acl=0 btaddr=AA:BB:CC:DD:EE:FF deviceid=00:00:00:00:00:00 c=34 features=0x4A7FCA00,0x3C356BD0 flags=0x80404 model=AudioAccessory11,1 protovers=1.1 osvers=27.2.1 vv=1",
+  "dualpod_runtime": "~/Documents/GitHub/_references/DualPod/DualPod.app/Contents/Resources/runtime"
 }
