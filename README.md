@@ -42,6 +42,16 @@ cp runtime/state/local-config.example.json runtime/state/local-config.json
 
 `local-config.json` 已被 `.gitignore` 排除，不会被提交。也可用 `--ip X.X.X.X` 临时覆盖地址，用 `--volume 0-100` 设置 HomePod 初始音量（默认 50，设为 0 会静音）。
 
+### 播放稳定性
+
+程序把 AirPlay 时序跑在单调时钟上，避免系统时间被校准时造成音乐卡顿或前后窜。若网络状况不佳、卡顿仍偶有发生，可调高接收端缓冲：
+
+```bash
+python3 soundglow_bridge.py --latency 1200
+```
+
+`--latency` 为 AirPlay 接收端缓冲深度，范围 600–3000 ms，默认 600。数值越大越能吸收网络抖动，但切歌后颜色与声音的响应会相应变慢。运行时若检测到时间线重置，程序会在终端给出提示及建议值。
+
 ### 准备 DualPod 运行时
 
 `cliairplay` 与 `audiotee` 来自第三方项目 [DualPod](https://github.com/NightLightTw/dualpod)，不属于本仓库，不随本项目分发。请自行从其 Releases 下载并解压，将其中的 `DualPod.app` 放到一个固定位置（默认 `~/Documents/GitHub/_references/DualPod/`），再在 `local-config.json` 的 `dualpod_runtime` 中指向该 `app` 内的 `Contents/Resources/runtime` 目录。程序运行时会检查这两个二进制是否存在，缺失则提示。
@@ -86,6 +96,7 @@ HomePod 的 Sound Glow 灯色取自 AirPlay 会话中「正在播放」的专辑
 
 - HomePod 同一时刻只承载一个 AirPlay 会话。本程序接管会话期间，其他设备无法向这台 HomePod 投送；被其他播放源抢占后需手动运行 `./reconnect.sh` 恢复。
 - 音频经进程抽头与网络转发，存在约 200 毫秒延迟，听音乐不受影响，不适合看视频。
+- 网络抖动较大时可能仍有轻微卡顿；可用 `--latency` 调高缓冲缓解，代价是切歌响应变慢。
 - 只抓取网易云主进程，需保持网易云处于运行状态。
 - 网络环境变化（切换 Wi-Fi、HomePod 断电或重启）后需重新运行恢复脚本。
 - HomePod 的 IP 与 TXT 记录保存在本机 `runtime/state/local-config.json`（未纳入版本控制）；换设备或网络后需按「首次配置」更新，也可用 `--ip` 参数临时指定地址。

@@ -42,6 +42,16 @@ Then edit `local-config.json` and fill in three fields:
 
 `local-config.json` is excluded by `.gitignore` and will not be committed. You can also use `--ip X.X.X.X` to override the address temporarily, and `--volume 0-100` to set the HomePod's initial volume (default 50; 0 mutes).
 
+### Playback stability
+
+The program runs the AirPlay timing on a monotonic clock, so a system clock adjustment cannot cause stuttering or forward/backward jumps in the music. If occasional stutter remains on an unstable network, increase the receiver buffer:
+
+```bash
+python3 soundglow_bridge.py --latency 1200
+```
+
+`--latency` is the AirPlay receiver buffer depth, in the range 600–3000 ms (default 600). A higher value absorbs more network jitter, but the color and audio response after a track change will be slower. When a timeline reset is detected at runtime, the program prints a notice in the terminal with a suggested value.
+
 ### Preparing the DualPod runtime
 
 `cliairplay` and `audiotee` come from the third-party project [DualPod](https://github.com/NightLightTw/dualpod); they are not part of this repository and are not distributed with it. Download and unzip them from its Releases, place the contained `DualPod.app` in a fixed location (default `~/Documents/GitHub/_references/DualPod/`), then point `dualpod_runtime` in `local-config.json` to the `Contents/Resources/runtime` directory inside that app. At startup the program checks that both binaries exist and reports an error if either is missing.
@@ -86,6 +96,7 @@ Audio reaches the HomePod directly over the network protocol and does not pass t
 
 - The HomePod carries only one AirPlay session at a time. While this program holds the session, no other device can stream to that HomePod; after being taken over, run `./reconnect.sh` manually to recover.
 - Audio goes through a process tap and network forwarding, adding about 200 ms of latency. Fine for music, not suitable for video.
+- Heavy network jitter may still cause slight stutter; raise the buffer with `--latency` at the cost of slower track changes.
 - Only the NetEase Cloud Music main process is captured; keep NetEase Cloud Music running.
 - After network changes (switching Wi-Fi, or the HomePod power-cycling), rerun the recovery script.
 - The HomePod's IP and TXT record are stored locally in `runtime/state/local-config.json` (not in version control); update them per "First-time setup" after changing device or network, or use `--ip` to specify an address temporarily.

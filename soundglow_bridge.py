@@ -72,6 +72,16 @@ def get_my_ip():
         return None
 
 
+def host_clock_offset_ns():
+    """墙钟与单调时钟的差值（纳秒）。
+
+    传给 cliairplay 的 --clock-offset-ns 后，AirPlay 时序与 START_UNIX_MS 都基于
+    单调时钟运行，不再随系统时间被 NTP 校时而跳变。这是播放稳定性的关键：
+    墙钟一旦被校时，时间线会被向前 splice，听感上就是卡顿或前后窜。
+    """
+    return time.time_ns() - time.monotonic_ns()
+
+
 def load_config():
     """从本机配置读取 HomePod 的地址与 AirPlay TXT 记录。
 
@@ -166,11 +176,22 @@ def save_artwork(d, path):
 
 
 def write_silence(pcm_fd, stop):
-    """测试模式：持续写静音维持会话。"""
+    """测试模式：按固定节奏持续写静音维持会话。
+
+    用目标时刻补偿 sleep 漂移；若按固定 sleep(0.1)，微小误差会累积，
+    供给节奏偏离 44100 Hz，被 cliairplay 判为 delivery stall 而重锚定。
+    """
+    step = len(SILENCE_FRAME) / 4 / 44100.0  # 每帧块对应的秒数
+    next_t = time.monotonic()
     try:
         while not stop.is_set():
             os.write(pcm_fd, SILENCE_FRAME)
-            time.sleep(0.1)
+            next_t += step
+            delay = next_t - time.monotonic()
+            if delay > 0:
+                stop.wait(delay)
+            else:
+                next_t = time.monotonic()  # 已落后，重新对齐
     except (BrokenPipeError, OSError):
         pass
 
@@ -180,7 +201,12 @@ def main():
     ap.add_argument("--test", action="store_true", help="测试模式：静音流+测试封面，不抓音频")
     ap.add_argument("--ip", help="HomePod IP（覆盖本机配置文件中的地址）")
     ap.add_argument("--volume", type=int, default=50, help="HomePod 初始音量 0-100（默认 50；设为 0 会静音）")
+    ap.add_argument("--latency", type=int, default=600,
+                    help="AirPlay 接收端缓冲深度 ms（600-3000，默认 600；卡顿明显时调高，切歌响应会变慢）")
     args = ap.parse_args()
+    if not 600 <= args.latency <= 3000:
+        log("错误：--latency 需在 600 到 3000 之间")
+        sys.exit(1)
 
     config_ip, txt, configured_runtime = load_config()
     cliairplay, audiotee = resolve_tools(configured_runtime)
@@ -234,10 +260,18 @@ def main():
         audiotee_proc = subprocess.Popen(tee_cmd, stdout=tee_write_fd, stderr=tee_log)
 
     # ---- 启动 cliairplay ----
+    # 时钟基准：让 AirPlay 时序跑在单调时钟上，避免墙钟校时造成时间线跳变。
+    # START_UNIX_MS 必须用同一基准，否则二进制内部换算会产生偏差。
+    offset_ns = host_clock_offset_ns()
+
+    def now_ms():
+        return (time.monotonic_ns() + offset_ns) // 1_000_000
+
     cmd = [
         cliairplay, "--protocol", "airplay2", "--ap2-native", "--timing", "ntp",
         "--if", my_ip, "--dacp", DACP, "--port", str(PORT),
-        "--latency", "600", "--volume", str(args.volume), "--debug", "5",
+        "--latency", str(args.latency), "--volume", str(args.volume), "--debug", "5",
+        "--clock-offset-ns", str(offset_ns),
         "--txt", txt, "--cmdpipe", cmd_pipe, host_ip,
     ]
     log(f"启动 cliairplay -> {host_ip} (本机 {my_ip})")
@@ -257,6 +291,13 @@ def main():
             return "terminating native session" in txt
         except Exception:
             return False
+
+    def read_log_text():
+        try:
+            with open(cli_log.name, "rb") as f:
+                return f.read().decode("utf-8", "ignore")
+        except Exception:
+            return ""
 
     def cleanup(signum=None, frame=None):
         stop_all()
@@ -313,9 +354,9 @@ def main():
         sys.exit(1)
 
     # 关键：ACTION=START 才会进入播放态，Sound Glow 才会渲染封面主色
-    start_ms = int(time.time() * 1000) + 600
+    start_ms = now_ms() + 600
     send(f"START_UNIX_MS={start_ms}\nACTION=START")
-    log(f"已发送 ACTION=START；日志: {cli_log.name}")
+    log(f"已发送 ACTION=START（时钟基准: 单调时钟 + {offset_ns} ns）；日志: {cli_log.name}")
 
     def push_track(title, artist, album, duration, cover_path):
         log(f"推送曲目: {title} / {artist} / {album}")
@@ -336,6 +377,7 @@ def main():
                 time.sleep(1)
         else:
             last_key = None
+            last_reanchors = 0
             log("开始轮询网易云（仅推送网易云曲目）...")
             while True:
                 if proc.poll() is not None:
@@ -347,6 +389,15 @@ def main():
                 if audiotee_proc and audiotee_proc.poll() is not None:
                     log("audiotee 意外退出，停止")
                     break
+                # 监控音频时间线重置：计数上升说明发送端曾供给不及时，
+                # 接收端用静音填补并前移时间线，听感上就是卡顿或前后窜。
+                reanchors = read_log_text().count("[STATUS] REANCHOR")
+                if reanchors > last_reanchors:
+                    log(f"检测到 {reanchors - last_reanchors} 次音频时间线重置"
+                        f"（累计 {reanchors} 次）——可能造成轻微卡顿。")
+                    if reanchors >= 3 and args.latency < 3000:
+                        log("如卡顿明显，建议提高缓冲：--latency 1200（切歌响应会相应变慢）")
+                    last_reanchors = reanchors
                 d = read_now_playing()
                 if d:
                     title = d.get("title", "")
