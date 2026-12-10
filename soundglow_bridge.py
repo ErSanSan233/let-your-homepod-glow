@@ -179,6 +179,7 @@ def main():
     ap = argparse.ArgumentParser(description="把网易云播放与真封面推送到 HomePod 点亮 Sound Glow")
     ap.add_argument("--test", action="store_true", help="测试模式：静音流+测试封面，不抓音频")
     ap.add_argument("--ip", help="HomePod IP（覆盖本机配置文件中的地址）")
+    ap.add_argument("--volume", type=int, default=50, help="HomePod 初始音量 0-100（默认 50；设为 0 会静音）")
     args = ap.parse_args()
 
     config_ip, txt, configured_runtime = load_config()
@@ -236,7 +237,7 @@ def main():
     cmd = [
         cliairplay, "--protocol", "airplay2", "--ap2-native", "--timing", "ntp",
         "--if", my_ip, "--dacp", DACP, "--port", str(PORT),
-        "--latency", "600", "--volume", "0", "--debug", "5",
+        "--latency", "600", "--volume", str(args.volume), "--debug", "5",
         "--txt", txt, "--cmdpipe", cmd_pipe, host_ip,
     ]
     log(f"启动 cliairplay -> {host_ip} (本机 {my_ip})")
