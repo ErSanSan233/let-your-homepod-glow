@@ -194,6 +194,16 @@ def main():
     def send(s):
         os.write(cmd_fd, (s + "\n").encode("utf-8"))
 
+    def session_lost():
+        """检测 AirPlay 会话是否已被抢占或断开。"""
+        if proc.poll() is not None:
+            return True
+        try:
+            txt = open(cli_log.name, "rb").read().decode("utf-8", "ignore")
+            return "terminating native session" in txt
+        except Exception:
+            return False
+
     def cleanup(signum=None, frame=None):
         stop_all()
         sys.exit(0)
@@ -274,6 +284,12 @@ def main():
             last_key = None
             log("开始轮询网易云（仅推送网易云曲目）...")
             while True:
+                if proc.poll() is not None:
+                    log("=" * 56)
+                    log("AirPlay 会话已断开（HomePod 被其他播放源抢占）")
+                    log("程序已停止。要恢复，请运行: ./reconnect.sh")
+                    log("=" * 56)
+                    break
                 if audiotee_proc and audiotee_proc.poll() is not None:
                     log("audiotee 意外退出，停止")
                     break
