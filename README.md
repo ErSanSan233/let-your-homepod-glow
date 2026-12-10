@@ -36,7 +36,7 @@ cp runtime/state/local-config.example.json runtime/state/local-config.json
 - `airplay_txt`：HomePod 的 AirPlay TXT 记录。可用 `dns-sd -Z _airplay._tcp local` 找到 `model=AudioAccessory…` 那条设备，取其中的 TXT 字符串整段填入。
 - `dualpod_runtime`：DualPod 运行时目录的路径，指向其中的 `DualPod.app/Contents/Resources/runtime`。留空则使用默认路径 `~/Documents/GitHub/_references/DualPod/DualPod.app/Contents/Resources/runtime`。
 
-`local-config.json` 已被 `.gitignore` 排除，不会被提交。也可用 `--ip X.X.X.X` 参数临时覆盖地址。
+`local-config.json` 已被 `.gitignore` 排除，不会被提交。也可用 `--ip X.X.X.X` 临时覆盖地址，用 `--volume 0-100` 设置 HomePod 初始音量（默认 50，设为 0 会静音）。
 
 ### 准备 DualPod 运行时
 
@@ -50,6 +50,8 @@ cp runtime/state/local-config.example.json runtime/state/local-config.json
    ```bash
    python3 soundglow_bridge.py
    ```
+
+   需要调整音量时加 `--volume`，例如 `python3 soundglow_bridge.py --volume 35`。
 
 3. 程序会自动接管 HomePod 的 AirPlay 会话，推送音频与当前曲目封面。切歌时自动更新。
 4. 按 `Ctrl+C` 停止，HomePod 会话随之释放。
