@@ -1,6 +1,6 @@
 # Let your HomePod glow
 
-[![IIIA-4](https://img.shields.io/badge/IIIA-4-8E61E5)](https://github.com/ErSanSan233/IIIA)
+[![IIIA-4](https://img.shields.io/badge/IIIA-4-8E61E5)](https://ersansan233.github.io/IIIA/)
 
 [中文](README.md) | English
 
