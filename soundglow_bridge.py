@@ -1,0 +1,301 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+SoundGlow Bridge —— 把网易云音乐的播放与真实封面一起推送到 HomePod，点亮 Sound Glow。
+
+思路：
+  HomePod 同一时刻只承载一个 AirPlay 会话，且 Sound Glow 灯色取自该会话 Now Playing 封面。
+  因此本程序接管这个会话：抓取网易云进程的声音，连同真实封面一起推上去。
+  这样声音仍从 HomePod 出、灯效取真实封面主色，两者统一在一个会话里。
+
+  数据流：
+    网易云进程音频 --audiotee(process tap, --mute)--> pcm --cliairplay(AirPlay 2)--> HomePod
+    网易云 Now Playing --nowplaying-cli--> 标题/艺人/封面 --> cliairplay cmdpipe (SENDMETA + ARTWORK)
+
+权限：
+  - 系统录音授权（Core Audio 进程抓取，系统弹窗一次）
+  - 无需管理员密码、无需家庭 App 免密、无后台 daemon
+
+用法：
+  python3 soundglow_bridge.py                 # 正式运行
+  python3 soundglow_bridge.py --test          # 用测试封面 + 静音流验证灯效链路（不抓音频）
+  python3 soundglow_bridge.py --ip X.X.X.X    # 指定 HomePod IP
+"""
+
+import argparse
+import base64
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+import time
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+NP_CLI = os.path.join(BASE, "nowplaying-cli", "nowplaying-cli")
+RUNTIME = os.path.join(BASE, "dualpod-extracted", "DualPod", "DualPod.app",
+                       "Contents", "Resources", "runtime")
+CLIAIRPLAY = os.path.join(RUNTIME, "airplay-cli", "bin", "cliairplay-macos-arm64")
+AUDIOTEE = os.path.join(RUNTIME, "audiotee", ".build", "release", "audiotee")
+TXT_FILE = os.path.join(BASE, "runtime", "state", "txt-homepod")
+STATE_DIR = os.path.join(BASE, "runtime", "state")
+LOG_DIR = os.path.join(BASE, "runtime", "logs")
+
+HOMEPOD_IP = "192.168.1.2"
+PORT = 7000
+DACP = "1A2B3D4EA1B2C3D4"
+SENDMETA_TO_ARTWORK_DELAY = 2.0
+POLL_INTERVAL = 1.0
+SILENCE_FRAME = b"\x00" * 17640  # 测试模式用：0.1 秒静音
+
+os.makedirs(LOG_DIR, exist_ok=True)
+os.makedirs(STATE_DIR, exist_ok=True)
+
+
+def log(msg):
+    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+
+
+def get_my_ip():
+    try:
+        out = subprocess.check_output(["route", "-n", "get", "default"], text=True)
+        iface = [l.split(":")[1].strip() for l in out.splitlines() if "interface:" in l][0]
+        return subprocess.check_output(["ipconfig", "getifaddr", iface], text=True).strip()
+    except Exception:
+        return "192.168.1.100"
+
+
+def find_netease_pids():
+    """找出网易云主进程 PID（音频由主进程输出；helper 进程无法建立 tap）。"""
+    try:
+        out = subprocess.check_output(
+            ["pgrep", "-f", "/Applications/NeteaseMusic.app/Contents/MacOS/NeteaseMusic$"],
+            text=True,
+        )
+        pids = [int(x) for x in out.split()]
+        if pids:
+            return pids[:1]
+        # 兜底：pgrep -f 主可执行名
+        out = subprocess.check_output(["pgrep", "-x", "NeteaseMusic"], text=True)
+        return [int(x) for x in out.split()][:1]
+    except Exception:
+        return []
+
+
+def read_now_playing():
+    try:
+        out = subprocess.check_output(
+            [NP_CLI, "get", "--json", "title", "artist", "album", "duration",
+             "playbackRate", "artworkData", "clientBundleIdentifier"],
+            stderr=subprocess.DEVNULL, timeout=5,
+        )
+        d = json.loads(out)
+        if not d.get("title"):
+            return None
+        rate = d.get("playbackRate")
+        if rate is not None and float(rate) == 0:
+            return None
+        bundle = d.get("clientBundleIdentifier") or ""
+        if bundle and "netease" not in bundle.lower():
+            return None
+        return d
+    except Exception:
+        return None
+
+
+def save_artwork(d, path):
+    art = d.get("artworkData") or d.get("kMRMediaRemoteNowPlayingInfoArtworkData")
+    if not art:
+        return None
+    try:
+        raw = base64.b64decode(art)
+        if not raw.startswith(b"\xff\xd8") or b"\xff\xd9" not in raw[-256:]:
+            return None
+        tmp = path + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(raw)
+        os.replace(tmp, path)
+        return path
+    except Exception:
+        return None
+
+
+def write_silence(pcm_fd, stop):
+    """测试模式：持续写静音维持会话。"""
+    try:
+        while not stop.is_set():
+            os.write(pcm_fd, SILENCE_FRAME)
+            time.sleep(0.1)
+    except (BrokenPipeError, OSError):
+        pass
+
+
+def main():
+    ap = argparse.ArgumentParser(description="把网易云播放与真封面推送到 HomePod 点亮 Sound Glow")
+    ap.add_argument("--test", action="store_true", help="测试模式：静音流+测试封面，不抓音频")
+    ap.add_argument("--ip", default=HOMEPOD_IP, help="HomePod IP")
+    args = ap.parse_args()
+
+    host_ip = args.ip
+    my_ip = get_my_ip()
+    txt = open(TXT_FILE).read().strip()
+    test_cover = os.path.join(BASE, "cover_test.jpg")
+
+    run_dir = os.path.join(BASE, "runtime", "session")
+    os.makedirs(run_dir, exist_ok=True)
+    cmd_pipe = os.path.join(run_dir, "cmd")
+    pcm_pipe = os.path.join(run_dir, "pcm")
+    for p in (cmd_pipe, pcm_pipe):
+        if os.path.exists(p):
+            os.remove(p)
+        os.mkfifo(p)
+
+    stamp = int(time.time())
+    cli_log = open(os.path.join(LOG_DIR, f"cliairplay-{stamp}.log"), "wb")
+
+    # ---- 音频源 ----
+    audiotee_proc = None
+    audio_stop = threading.Event()
+    if args.test:
+        log("测试模式：使用静音流")
+        pcm_read_fd = os.open(pcm_pipe, os.O_RDWR)
+        pcm_write_fd = os.open(pcm_pipe, os.O_WRONLY)
+        threading.Thread(target=write_silence, args=(pcm_write_fd, audio_stop), daemon=True).start()
+    else:
+        pids = find_netease_pids()
+        if not pids:
+            log("错误：未找到网易云音乐进程，请先打开网易云")
+            sys.exit(1)
+        log(f"网易云进程 PID: {pids}")
+        tee_log = open(os.path.join(LOG_DIR, f"audiotee-{stamp}.log"), "wb")
+        # audiotee stdout 是裸 PCM，直接写进 pcm FIFO；stderr 是 JSON 日志
+        tee_cmd = [AUDIOTEE, "--stereo", "--sample-rate", "44100",
+                   "--chunk-duration", "0.02", "--mute",
+                   "--include-processes"] + [str(p) for p in pids]
+        log("启动 audiotee 抓取网易云音频（--mute 避免本机回声）...")
+        # 先用 O_RDWR 打开读端（不阻塞），避免与 audiotee 写端互相等待
+        pcm_read_fd = os.open(pcm_pipe, os.O_RDWR)
+        tee_write_fd = os.open(pcm_pipe, os.O_WRONLY)
+        audiotee_proc = subprocess.Popen(tee_cmd, stdout=tee_write_fd, stderr=tee_log)
+
+    # ---- 启动 cliairplay ----
+    cmd = [
+        CLIAIRPLAY, "--protocol", "airplay2", "--ap2-native", "--timing", "ntp",
+        "--if", my_ip, "--dacp", DACP, "--port", str(PORT),
+        "--latency", "600", "--volume", "0", "--debug", "5",
+        "--txt", txt, "--cmdpipe", cmd_pipe, host_ip,
+    ]
+    log(f"启动 cliairplay -> {host_ip} (本机 {my_ip})")
+    proc = subprocess.Popen(cmd, stdin=pcm_read_fd, stdout=cli_log, stderr=subprocess.STDOUT)
+
+    cmd_fd = os.open(cmd_pipe, os.O_RDWR)
+
+    def send(s):
+        os.write(cmd_fd, (s + "\n").encode("utf-8"))
+
+    def cleanup(signum=None, frame=None):
+        stop_all()
+        sys.exit(0)
+
+    def stop_all():
+        audio_stop.set()
+        try:
+            send("ACTION=DISCONNECT")
+        except Exception:
+            pass
+        for p in (proc, audiotee_proc):
+            if p is None:
+                continue
+            try:
+                p.terminate()
+                p.wait(timeout=3)
+            except Exception:
+                try:
+                    p.kill()
+                except Exception:
+                    pass
+        try:
+            cli_log.close()
+        except Exception:
+            pass
+        for p in (cmd_pipe, pcm_pipe):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+    signal.signal(signal.SIGINT, cleanup)
+    signal.signal(signal.SIGTERM, cleanup)
+
+    # 等待会话就绪
+    log("等待 AirPlay 会话就绪...")
+    deadline = time.time() + 25
+    while time.time() < deadline:
+        try:
+            content = open(cli_log.name, "rb").read().decode("utf-8", "ignore")
+            if "[STATUS] connected" in content or "mrp path=command status=200" in content:
+                break
+        except Exception:
+            pass
+        if proc.poll() is not None:
+            break
+        time.sleep(0.5)
+
+    if proc.poll() is not None:
+        log(f"cliairplay 退出，返回码 {proc.returncode}")
+        log(open(cli_log.name, "rb").read().decode("utf-8", "ignore")[-2000:])
+        stop_all()
+        sys.exit(1)
+
+    # 关键：ACTION=START 才会进入播放态，Sound Glow 才会渲染封面主色
+    start_ms = int(time.time() * 1000) + 600
+    send(f"START_UNIX_MS={start_ms}\nACTION=START")
+    log(f"已发送 ACTION=START；日志: {cli_log.name}")
+
+    def push_track(title, artist, album, duration, cover_path):
+        log(f"推送曲目: {title} / {artist} / {album}")
+        meta = f"TITLE={title}\nARTIST={artist}\nITEMID={title}|{artist}\n"
+        if duration and duration > 0:
+            meta += f"DURATION={int(duration)}\n"
+        meta += "ACTION=SENDMETA"
+        send(meta)
+        time.sleep(SENDMETA_TO_ARTWORK_DELAY)
+        send(f"ARTWORK={cover_path}")
+        log(f"已推送封面: {cover_path}")
+
+    try:
+        if args.test:
+            push_track("SoundGlow 测试", "Bridge", "", 0, test_cover)
+            log("测试推送完成，按 Ctrl+C 退出")
+            while True:
+                time.sleep(1)
+        else:
+            last_key = None
+            log("开始轮询网易云（仅推送网易云曲目）...")
+            while True:
+                if audiotee_proc and audiotee_proc.poll() is not None:
+                    log("audiotee 意外退出，停止")
+                    break
+                d = read_now_playing()
+                if d:
+                    title = d.get("title", "")
+                    artist = d.get("artist", "")
+                    album = d.get("album", "")
+                    duration = d.get("duration", 0) or 0
+                    key = f"{title}|{artist}|{album}"
+                    if key != last_key:
+                        cover = os.path.join(STATE_DIR, f"cover-{abs(hash(key))}.jpg")
+                        saved = save_artwork(d, cover)
+                        if saved:
+                            push_track(title, artist, album, duration, saved)
+                            last_key = key
+                        else:
+                            log("未取到封面，稍后重试")
+                time.sleep(POLL_INTERVAL)
+    finally:
+        stop_all()
+
+
+if __name__ == "__main__":
+    main()
