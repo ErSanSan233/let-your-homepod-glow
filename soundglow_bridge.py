@@ -49,6 +49,12 @@ SENDMETA_TO_ARTWORK_DELAY = 2.0
 POLL_INTERVAL = 1.0
 SILENCE_FRAME = b"\x00" * 17640  # 测试模式用：0.1 秒静音
 
+# 测试封面：自制 100x100 JPEG（左紫右橙），无版权，随程序分发。
+# 仅用于 --test 验证灯效链路，解码后写到被 .gitignore 忽略的运行时目录。
+TEST_COVER_B64 = (
+    "/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYyLjI4LjEwMQD/2wBDAAgEBAQEBAUFBQUFBQYGBgYGBgYGBgYGBgYHBwcICAgHBwcGBgcHCAgICAkJCQgICAgJCQoKCgwMCwsODg4RERT/xABjAAEBAQEAAAAAAAAAAAAAAAAABQYHAQEAAwEBAAAAAAAAAAAAAAAABgUDBwgQAQACAwEAAAAAAAAAAAAAAAAEAwa0NoQRAQABAgcBAAAAAAAAAAAAAAAEAwYBBTS0snU2c//AABEIAGQAZAMBIgACEQADEQD/2gAMAwEAAhEDEQA/AMmAni7AAAAbvDebg+jYtU0zDebg+jYtU3B7v9bcHb5luqqRwdFG+FLhgAK5qAAAA5iA9EouAAAA3eG83B9GxappmG83B9GxapuD3f624O3zLdVUjg6KN8KXDAAVzUAAABzEB6JRcAAABu8N5uD6Ni1TTMN5uD6Ni1TcHu/1twdvmW6qpHB0Ub4UuGAArmoAAADmID0Si4AAADd4bzcH0bFqmmYbzcH0bFqm4Pd/rbg7fMt1VSODoo3wpcMABXNQAAAHMQHolFwAAAG7w3m4Po2LVNMw3m4Po2LVNwe7/W3B2+ZbqqkcHRRvhS4YACuagAAAOYgPRKLgAAAN3hvNwfRsWqaZhvNwfRsWqbg93+tuDt8y3VVI4OijfClwwAFc1AAAAcxAeiUXAAAAbvDebg+jYtU0zDebg+jYtU3B7v8AW3B2+ZbqqkcHRRvhS4YACuagAAAP/9k="
+)
+
 os.makedirs(LOG_DIR, exist_ok=True)
 os.makedirs(STATE_DIR, exist_ok=True)
 
@@ -94,6 +100,14 @@ def resolve_tools(configured_runtime=None):
     cli = os.path.join(runtime, "airplay-cli", "bin", "cliairplay-macos-arm64")
     tee = os.path.join(runtime, "audiotee", ".build", "release", "audiotee")
     return cli, tee
+
+
+def ensure_test_cover():
+    """生成自制测试封面（100x100，左紫右橙）到运行时目录，返回路径。"""
+    path = os.path.join(STATE_DIR, "cover-test.jpg")
+    with open(path, "wb") as f:
+        f.write(base64.b64decode(TEST_COVER_B64))
+    return path
 
 
 def find_netease_pids():
@@ -179,7 +193,7 @@ def main():
     if not my_ip:
         log("错误：无法确定本机 IP，请检查网络连接")
         sys.exit(1)
-    test_cover = os.path.join(BASE, "cover_test.jpg")
+    test_cover = ensure_test_cover()
 
     run_dir = os.path.join(BASE, "runtime", "session")
     os.makedirs(run_dir, exist_ok=True)

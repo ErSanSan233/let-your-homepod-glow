@@ -89,21 +89,21 @@ HomePod 的 Sound Glow 灯色取自 AirPlay 会话中「正在播放」的专辑
 ├── soundglow_bridge.py              主程序
 ├── reconnect.sh                     会话断开后的恢复脚本
 ├── nowplaying-cli/                  读取媒体信息的工具（本地编译）
-├── runtime/state/
-│   ├── local-config.example.json    本机配置模板（可入库，占位符）
-│   └── local-config.json            本机实际配置（含设备信息，不入库）
-└── cover_test.jpg                   灯效链路测试用的彩色封面
+└── runtime/state/
+    ├── local-config.example.json    本机配置模板（可入库，占位符）
+    ├── local-config.json            本机实际配置（含设备信息，不入库）
+    └── cover-test.jpg               测试时自动生成的自制封面（不入库）
 ```
 
 ## 测试模式
 
-在不抓取音频的情况下，用一张测试封面验证灯效链路是否成立：
+在不抓取音频的情况下，验证灯效链路是否成立：
 
 ```bash
 python3 soundglow_bridge.py --test
 ```
 
-若 HomePod 顶部亮起测试封面的主色，说明灯效链路正常。
+程序会自行生成一张 100×100 的自制测试封面（左紫右橙，无版权），写到 `runtime/state/cover-test.jpg` 并推送。若 HomePod 顶部亮起紫色或橙色，说明灯效链路正常。该封面在运行时生成，不随仓库分发。
 
 ## 许可证
 
