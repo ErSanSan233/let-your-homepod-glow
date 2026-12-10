@@ -11,3 +11,8 @@ run_*.out
 # Python 缓存
 __pycache__/
 *.pyc
+
+# nowplaying-cli 的运行必需产物（其子目录 .gitignore 默认忽略，此处显式保留）
+!nowplaying-cli/nowplaying-cli
+!nowplaying-cli/build/
+!nowplaying-cli/build/mediaremote-mini/MediaRemoteMini.dylib

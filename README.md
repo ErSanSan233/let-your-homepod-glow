@@ -1,0 +1,95 @@
+# Let your HomePod glow
+
+让 **网易云音乐** 在 HomePod mini 上显示 Sound Glow（声音光晕）灯效。
+
+HomePod 的灯效颜色取自当前播放曲目的专辑封面。网易云音乐经 AirPlay 投送时不会把封面交给 HomePod，因此灯效不亮或不显示颜色。本项目在 Mac 上拦下网易云的音频与封面，用 AirPlay 2 协议一并推送到 HomePod，使声音继续从 HomePod 播出，同时灯效显示当前曲目的真实封面主色。
+
+## 效果
+
+- 声音从 HomePod 输出，本机不再发声，无回声
+- 灯效取当前曲目的真实专辑封面主色
+- 切歌时自动跟随曲目更换颜色
+
+## 系统要求
+
+- macOS 14.2 或更高（实测 27.0.1，Apple Silicon）
+- HomePod 或 HomePod mini，固件 27.2 或更高（实测 27.2.1）
+- 网易云音乐 Mac 客户端（实测 3.1.15）
+- Mac 与 HomePod 位于同一局域网
+
+无需管理员密码、无需修改「家庭」App 设置、无需安装后台服务。首次运行时系统会请求一次「录制系统音频」授权，用于抓取网易云的音频；这是唯一需要的额外权限。
+
+## 使用方法
+
+1. 打开网易云音乐并开始播放。
+2. 在终端运行：
+
+   ```bash
+   python3 soundglow_bridge.py
+   ```
+
+3. 程序会自动接管 HomePod 的 AirPlay 会话，推送音频与当前曲目封面。切歌时自动更新。
+4. 按 `Ctrl+C` 停止，HomePod 会话随之释放。
+
+若 HomePod 被其他播放源抢占（例如你在手机上用别的 App 切到这台 HomePod），程序会检测到会话断开并提示退出。待对方停止播放后，运行恢复脚本重新接管：
+
+```bash
+./reconnect.sh
+```
+
+## 工作原理
+
+HomePod 的 Sound Glow 灯色取自 AirPlay 会话中「正在播放」的专辑封面。要让灯效显示网易云的真实封面，必须接管这个会话，把音频和封面一起送上去。
+
+程序由三个部分组成：
+
+| 组件 | 作用 |
+| --- | --- |
+| `nowplaying-cli` | 从 macOS 媒体信息中心读取网易云当前曲目的标题、艺人与封面 |
+| `audiotee` | 用 Core Audio 进程抽头抓取网易云进程的音频，并用静音原路径避免本机回声 |
+| `cliairplay` | 以 AirPlay 2 协议把音频与封面推送到 HomePod |
+
+推送顺序是关键：先发送 `START` 使会话进入播放态，再发送曲目元数据，约两秒后单独发送封面。缺少 `START` 时，HomePod 只会显示暗白色待机灯；只送元数据不送封面时同样不显示真实颜色。
+
+音频经由网络协议直接送达 HomePod，不经过 macOS 的声音输出设备，因此系统「声音」设置里仍显示默认输出设备为扬声器，看不到 HomePod。这是正常现象。
+
+## 已知限制
+
+- HomePod 同一时刻只承载一个 AirPlay 会话。本程序接管会话期间，其他设备无法向这台 HomePod 投送；被其他播放源抢占后需手动运行 `./reconnect.sh` 恢复。
+- 音频经进程抽头与网络转发，存在约 200 毫秒延迟，听音乐不受影响，不适合看视频。
+- 只抓取网易云主进程，需保持网易云处于运行状态。
+- 网络环境变化（切换 Wi-Fi、HomePod 断电或重启）后需重新运行恢复脚本。
+- 项目当前针对本机环境配置。HomePod 的 IP 与 TXT 记录写在 `runtime/state/txt-homepod`；若设备不同，需按实际网络更新，并可用 `--ip` 参数指定 HomePod 地址。
+
+## 目录结构
+
+```
+.
+├── soundglow_bridge.py              主程序
+├── reconnect.sh                     会话断开后的恢复脚本
+├── nowplaying-cli/                  读取媒体信息的工具（本地编译）
+├── dualpod-extracted/               AirPlay 发送端与音频抓取工具
+├── runtime/state/txt-homepod        HomePod 的 AirPlay 连接参数
+└── cover_test.jpg                   灯效链路测试用的彩色封面
+```
+
+## 测试模式
+
+在不抓取音频的情况下，用一张测试封面验证灯效链路是否成立：
+
+```bash
+python3 soundglow_bridge.py --test
+```
+
+若 HomePod 顶部亮起测试封面的主色，说明灯效链路正常。
+
+## 许可证
+
+本项目采用 GPL-3.0，与所捆绑依赖的许可证保持一致。第三方组件分别遵循各自的许可证，见 `nowplaying-cli/LICENSE` 与 `dualpod-extracted/DualPod/LICENSE`。
+
+## 致谢
+
+- [nowplaying-cli](https://github.com/kirtan-shah/nowplaying-cli) — 读取系统媒体信息
+- [airplay-cli](https://github.com/music-assistant/airplay-cli) — AirPlay 2 发送端
+- [audiotee](https://github.com/makeusabrew/audiotee) — 进程音频抽头
+- [DualPod](https://github.com/NightLightTw/dualpod) — 上述工具的整合与灯效触发方案参考
