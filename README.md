@@ -1,5 +1,7 @@
 # Let your HomePod glow
 
+[![IIIA-4](https://img.shields.io/badge/IIIA-4-8E61E5)](https://github.com/ErSanSan233/IIIA)
+
 让 **网易云音乐** 在 HomePod mini 上显示 Sound Glow（声音光晕）灯效。
 
 HomePod 的灯效颜色取自当前播放曲目的专辑封面。网易云音乐经 AirPlay 投送时不会把封面交给 HomePod，因此灯效不亮或不显示颜色。本项目在 Mac 上拦下网易云的音频与封面，用 AirPlay 2 协议一并推送到 HomePod，使声音继续从 HomePod 播出，同时灯效显示当前曲目的真实封面主色。
