@@ -2,6 +2,8 @@
 
 [![IIIA-4](https://img.shields.io/badge/IIIA-4-8E61E5)](https://github.com/ErSanSan233/IIIA)
 
+中文 | [English](README.en.md)
+
 让 **网易云音乐** 在 HomePod mini 上显示 Sound Glow（声音光晕）灯效。
 
 HomePod 的灯效颜色取自当前播放曲目的专辑封面。网易云音乐经 AirPlay 投送时不会把封面交给 HomePod，因此灯效不亮或不显示颜色。本项目在 Mac 上拦下网易云的音频与封面，用 AirPlay 2 协议一并推送到 HomePod，使声音继续从 HomePod 播出，同时灯效显示当前曲目的真实封面主色。
@@ -21,6 +23,8 @@ HomePod 的灯效颜色取自当前播放曲目的专辑封面。网易云音乐
 - 第三方参考项目 DualPod 提供的运行时工具（`cliairplay`、`audiotee`），需自行下载，见下节
 
 无需管理员密码、无需修改「家庭」App 设置、无需安装后台服务。首次运行时系统会请求一次「录制系统音频」授权，用于抓取网易云的音频；这是唯一需要的额外权限。
+
+**从终端启动时需注意**：若通过「终端」（Terminal）等 App 手动运行本程序，须先到「系统设置 → 隐私与安全性 → 屏幕录制与系统音频录制」中，把你所用的终端 App 勾选授权，否则抓不到音频，HomePod 只会亮灯而不出声。授权后需重启终端生效。
 
 ## 首次配置
 
